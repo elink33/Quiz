@@ -284,31 +284,115 @@
     footer a { color: var(--muted); }
     .view[hidden], .stage[hidden] { display: none; }
 
-    /* ---------- 🥚 easter egg ---------- */
-    #egg { position: absolute; width: 15px; height: 15px; cursor: pointer;
-      border-radius: 50% 50% 50% 50% / 60% 60% 40% 40%;
-      background: radial-gradient(circle at 35% 30%, #fef3c7, #f59e0b);
-      opacity: 0.07; transition: opacity 0.3s, transform 0.3s; z-index: 2;
-      touch-action: manipulation; }
-    #egg:hover { opacity: 0.85; transform: scale(1.35);
-      box-shadow: 0 0 14px rgba(245,158,11,0.8); }
-    /* Tactile (iPad…) : pas de survol possible → quasi invisible en permanence,
-       avec un éclair furtif (~0,3 s) toutes les 7 s. */
-    @media (hover: none) {
-      #egg { opacity: 0.05; animation: eggtwinkle 7s infinite; }
-      @keyframes eggtwinkle {
-        0%, 93%, 100% { opacity: 0.05; box-shadow: none; transform: none; }
-        95% { opacity: 0.9; box-shadow: 0 0 18px rgba(245,158,11,0.9); transform: scale(1.3); }
-        97% { opacity: 0.05; box-shadow: none; transform: none; }
-      }
+    /* ---------- 🥚 easter egg version royale ---------- */
+    #egg {
+      position: absolute; width: 22px; height: 27px; cursor: pointer;
+      border-radius: 50% 50% 50% 50% / 62% 62% 38% 38%;
+      background: radial-gradient(circle at 35% 28%, #fffbeb 0%, #fde68a 35%, #f59e0b 75%, #b45309 100%);
+      box-shadow: 0 0 12px rgba(245,158,11,0.55), 0 0 28px rgba(245,158,11,0.25),
+                  inset 0 -3px 5px rgba(120,53,15,0.5);
+      animation: eggfloat 3.2s ease-in-out infinite, eggpulse 2.1s ease-in-out infinite;
+      z-index: 2; touch-action: manipulation;
+      filter: saturate(0.35) brightness(0.75) drop-shadow(0 0 0 rgba(245,158,11,0));
+      transition: filter 0.5s, transform 0.3s;
     }
-    .egg-toast { margin-top: 14px; padding: 13px 18px; border-radius: 14px;
-      background: linear-gradient(135deg, rgba(245,158,11,0.2), rgba(168,85,247,0.2));
-      border: 1px solid rgba(245,158,11,0.5); font-weight: 700; color: #fcd34d; }
-
-    /* Tactile : pas de zoom parasite au double-tap sur les boutons */
-    button, #egg, .choice-btn { touch-action: manipulation; }
-  </style>
+    @keyframes eggfloat {
+      0%, 100% { translate: 0 0; rotate: -4deg; }
+      50%      { translate: 0 -7px; rotate: 4deg; }
+    }
+    @keyframes eggpulse {
+      0%, 100% { box-shadow: 0 0 10px rgba(245,158,11,0.35), 0 0 22px rgba(245,158,11,0.12),
+                             inset 0 -3px 5px rgba(120,53,15,0.5); }
+      50%      { box-shadow: 0 0 18px rgba(245,158,11,0.65), 0 0 42px rgba(245,158,11,0.3),
+                             inset 0 -3px 5px rgba(120,53,15,0.5); }
+    }
+    #egg:hover {
+      filter: saturate(1.2) brightness(1.15);
+      transform: scale(1.45);
+      animation-play-state: paused;
+    }
+    /* Lueur qui trahit l'œuf : le halo d'or apparaît fugacement toutes les 9 s,
+       même sans survol — trouvable à l'œil, jamais évident. */
+    #egg::after {
+      content: ""; position: absolute; inset: -14px; border-radius: 50%;
+      background: radial-gradient(circle, rgba(253,224,71,0.5), transparent 70%);
+      opacity: 0; animation: eggflare 9s ease-in-out infinite; pointer-events: none;
+    }
+    @keyframes eggflare {
+      0%, 90%, 100% { opacity: 0; transform: scale(0.7); }
+      94%           { opacity: 1; transform: scale(1.25); }
+      97%           { opacity: 0; transform: scale(0.7); }
+    }
+    /* Étincelle qui se détache de l'œuf (générée en JS) */
+    .spark {
+      position: absolute; width: 4px; height: 4px; border-radius: 50%;
+      background: #fde68a; box-shadow: 0 0 6px rgba(253,224,71,0.9);
+      pointer-events: none; z-index: 1;
+      animation: sparkfly 1.6s ease-out forwards;
+    }
+    @keyframes sparkfly {
+      0%   { opacity: 1; transform: translate(0, 0) scale(1); }
+      100% { opacity: 0; transform: translate(var(--sx), var(--sy)) scale(0.2); }
+    }
+    /* Confetti doré de la victoire */
+    .confetti {
+      position: fixed; top: -14px; z-index: 999; pointer-events: none;
+      width: 9px; height: 14px;
+      animation: confettifall linear forwards;
+    }
+    @keyframes confettifall {
+      0%   { transform: translateY(0) rotate(0deg); opacity: 1; }
+      100% { transform: translateY(108vh) rotate(var(--spin)); opacity: 0.6; }
+    }
+    /* Overlay de découverte */
+    #egg-overlay {
+      position: fixed; inset: 0; z-index: 998;
+      display: flex; flex-direction: column; align-items: center; justify-content: center;
+      background: radial-gradient(circle at 50% 45%, rgba(253,224,71,0.18), rgba(20,16,42,0.88) 60%);
+      backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px);
+      animation: ovfade 0.4s ease-out;
+      cursor: pointer;
+    }
+    @keyframes ovfade { from { opacity: 0; } to { opacity: 1; } }
+    #egg-overlay .big-egg {
+      width: 110px; height: 138px; margin-bottom: 22px;
+      border-radius: 50% 50% 50% 50% / 62% 62% 38% 38%;
+      background: radial-gradient(circle at 35% 28%, #fffbeb 0%, #fde68a 35%, #f59e0b 75%, #b45309 100%);
+      box-shadow: 0 0 60px rgba(245,158,11,0.9), 0 0 140px rgba(245,158,11,0.45),
+                  inset 0 -10px 18px rgba(120,53,15,0.5);
+      animation: bigeggbounce 1.1s ease-in-out infinite alternate;
+    }
+    @keyframes bigeggbounce {
+      from { transform: scale(1) rotate(-3deg); }
+      to   { transform: scale(1.07) rotate(3deg); }
+    }
+    #egg-overlay .egg-title {
+      font-family: "Baloo 2", cursive; font-size: 2rem; font-weight: 800;
+      background: linear-gradient(90deg, #fef3c7, #fbbf24, #fef3c7);
+      -webkit-background-clip: text; background-clip: text; color: transparent;
+      text-align: center; margin-bottom: 6px;
+    }
+    #egg-overlay .egg-sub { color: var(--muted); font-size: 0.95rem; text-align: center; }
+    /* Badge "+100" qui s'envole */
+    .score-fly {
+      position: fixed; z-index: 999; pointer-events: none;
+      font-family: "Baloo 2", cursive; font-size: 2.2rem; font-weight: 800;
+      color: #fbbf24; text-shadow: 0 0 18px rgba(251,191,36,0.8);
+      animation: scorefly 1.6s ease-out forwards;
+    }
+    @keyframes scorefly {
+      0%   { opacity: 0; transform: translateY(12px) scale(0.6); }
+      18%  { opacity: 1; transform: translateY(0) scale(1.15); }
+      100% { opacity: 0; transform: translateY(-140px) scale(1); }
+    }
+    .egg-toast {
+      margin-top: 14px; padding: 14px 20px; border-radius: 14px;
+      background: linear-gradient(135deg, rgba(253,224,71,0.22), rgba(168,85,247,0.2));
+      border: 1px solid rgba(251,191,36,0.6); font-weight: 700; color: #fcd34d;
+      box-shadow: 0 0 24px rgba(251,191,36,0.25);
+      animation: toastpop 0.45s cubic-bezier(0.2, 1.6, 0.4, 1);
+    }
+    @keyframes toastpop { from { transform: scale(0.7); opacity: 0; } to { transform: scale(1); opacity: 1; } }  </style>
 </head>
 <body>
 
@@ -752,9 +836,10 @@ setInterval(() => {
 
 function showStage(id) {
   ["play-lobby", "play-question", "play-reveal", "play-ended"].forEach((x) => { $(x).hidden = (x !== id); });
+  const egg = $("egg");
+  if (egg && id !== "play-lobby") { clearInterval(egg._sparkTimer); egg.remove(); }
   updateCalm();
 }
-
 function renderPlayerStage() {
   if (gameState.status === "lobby") renderLobby();
   else if (gameState.status === "question") renderQuestionStage();
@@ -796,16 +881,73 @@ function spawnEgg() {
   egg.id = "egg";
   egg.title = "";
   egg.style.left = (8 + Math.random() * 80) + "%";
-  egg.style.top = (10 + Math.random() * 75) + "%";
+  egg.style.top = (10 + Math.random() * 72) + "%";
   egg.addEventListener("click", grabEgg);
   card.appendChild(egg);
+  // Étincelles : de minuscules points d'or se détachent de l'œuf
+  // toutes les ~2,5 s, filent et s'éteignent. Signe de vie discret.
+  egg._sparkTimer = setInterval(() => eggSparks(egg), 2500);
+}
+
+function eggSparks(egg) {
+  if (!document.body.contains(egg)) { clearInterval(egg._sparkTimer); return; }
+  const card = egg.parentNode;
+  const r = egg.getBoundingClientRect(), rc = card.getBoundingClientRect();
+  const s = document.createElement("div");
+  s.className = "spark";
+  const ang = Math.random() * Math.PI * 2, dist = 18 + Math.random() * 26;
+  s.style.setProperty("--sx", Math.cos(ang) * dist + "px");
+  s.style.setProperty("--sy", Math.sin(ang) * dist + "px");
+  s.style.left = (r.left - rc.left + r.width / 2) + "px";
+  s.style.top = (r.top - rc.top + r.height / 2) + "px";
+  card.appendChild(s);
+  setTimeout(() => s.remove(), 1700);
+}
+
+function flyScore(text) {
+  const f = document.createElement("div");
+  f.className = "score-fly";
+  f.textContent = text;
+  f.style.left = (45 + Math.random() * 10) + "vw";
+  f.style.top = "38vh";
+  document.body.appendChild(f);
+  setTimeout(() => f.remove(), 1700);
+}
+
+function goldRain(count) {
+  const colors = ["#fde68a", "#fbbf24", "#f59e0b", "#d97706", "#fef3c7"];
+  for (let i = 0; i < count; i++) {
+    const c = document.createElement("div");
+    c.className = "confetti";
+    c.style.left = Math.random() * 100 + "vw";
+    c.style.background = colors[Math.floor(Math.random() * colors.length)];
+    c.style.borderRadius = Math.random() > 0.5 ? "50%" : "2px";
+    c.style.setProperty("--spin", (360 + Math.random() * 720) + "deg");
+    c.style.animationDuration = (1.6 + Math.random() * 1.6) + "s";
+    c.style.animationDelay = (Math.random() * 0.7) + "s";
+    document.body.appendChild(c);
+    setTimeout(() => c.remove(), 4200);
+  }
 }
 
 async function grabEgg() {
   if (eggFound) return;
   eggFound = true;
   const egg = $("egg");
-  if (egg) { egg.style.opacity = "1"; egg.style.transform = "scale(1.8)"; egg.style.animation = "none"; }
+  if (egg) { clearInterval(egg._sparkTimer); egg.remove(); }
+  // 🎉 Célébration : pluie d'or + gros œuf + badge +100
+  goldRain(60);
+  flyScore("+100 ✨");
+  const ov = document.createElement("div");
+  ov.id = "egg-overlay";
+  ov.innerHTML =
+    '<div class="big-egg"></div>' +
+    '<div class="egg-title">🥚 Œuf doré découvert !</div>' +
+    '<div class="egg-sub">+100 points pour toute la partie<br><em style="opacity:0.7">Tu fais partie des rares à l\u2019avoir vu…</em></div>';
+  ov.addEventListener("click", () => ov.remove());
+  document.body.appendChild(ov);
+  setTimeout(() => { if (document.body.contains(ov)) ov.remove(); }, 5200);
+  // Enregistrement du bonus
   try {
     const { error } = await sb.from("answers").insert({
       player_id: me.id,
@@ -816,17 +958,17 @@ async function grabEgg() {
     });
     // 23505 = violation de l'index unique : déjà pris (ou déjà possédé).
     if (error && error.code === "23505") {
+      ov.remove();
       announceEgg("🥚 L'œuf a déjà été trouvé pendant cette partie !");
       return;
     }
     throwIfError(error, "Bonus non enregistré");
     announceEgg("🥚✨ Œuf doré trouvé : +100 points pour toute la partie !");
   } catch (err) {
+    ov.remove();
     announceEgg("🥚 Œuf trouvé, mais le bonus n'a pas pu être enregistré : " + err.message);
   }
-}
-
-function announceEgg(msg) {
+}function announceEgg(msg) {
   const card = $("play-lobby");
   const old = card.querySelector(".egg-toast");
   if (old) old.remove();
