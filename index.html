@@ -1,4 +1,3 @@
-
 <!DOCTYPE html>
 <!--
   ============================================================================
@@ -37,8 +36,7 @@
   insert into game_state (id) values (1) on conflict do nothing;
   alter table game_state enable row level security;
   grant select on public.game_state to anon;
-  grant select on public.game_state to authenticated;
-  grant update, insert on public.game_state to authenticated;
+  grant select, update, insert on public.game_state to authenticated;
   drop policy if exists "lecture etat" on game_state;
   drop policy if exists "maj etat" on game_state;
   create policy "lecture etat" on game_state for select using (true);
@@ -104,13 +102,14 @@
   3) Présentateurs : Authentication > Users > Add user (auto-confirm).
 
   Barème : bonne réponse = 100 pts + jusqu'à 900 pts selon la rapidité.
-  🥚 Easter egg caché dans la salle d'attente : +100 pts (voir spawnEgg()).
+  🥚 Easter egg caché dans la salle d'attente : +100 pts, 1 fois par
+     joueur et par partie (q_index = -1, protégé par l'index unique).
   ============================================================================
 -->
 <html lang="fr">
 <head>
   <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0">
   <title>Quiz Live</title>
   <link rel="icon" href="data:,">
   <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -197,6 +196,10 @@
       border: 1px solid rgba(255,255,255,0.18);
       border-radius: 12px; font: inherit;
     }
+    /* iPad/iOS : ≥16px empêche l'auto-zoom au focus des champs */
+    input[type="text"], input[type="email"], input[type="password"] {
+      font-size: 16px;
+    }
     input::placeholder, textarea::placeholder { color: #6f679a; }
     input:focus, textarea:focus { outline: 2px solid var(--primary); border-color: var(--primary);
       box-shadow: 0 0 16px rgba(139,92,246,0.35); }
@@ -280,27 +283,31 @@
     footer { text-align: center; padding: 20px; color: var(--muted); font-size: 0.85rem; }
     footer a { color: var(--muted); }
     .view[hidden], .stage[hidden] { display: none; }
-    /* ---- easter egg : mini-œuf quasi invisible dans la salle d'attente ---- */#egg { position: absolute; width: 15px; height: 15px; cursor: pointer;
-  border-radius: 50% 50% 50% 50% / 60% 60% 40% 40%;
-  background: radial-gradient(circle at 35% 30%, #fef3c7, #f59e0b);
-  opacity: 0; transition: opacity 0.3s, transform 0.3s; z-index: 2;
-  touch-action: manipulation; }
-#egg:hover { opacity: 0.85; transform: scale(1.35);
-  box-shadow: 0 0 14px rgba(245,158,11,0.8); }
-/* Écrans tactiles (iPad…) : pas de survol possible, on le rend
-   trouvable autrement — un scintillement discret toutes les 6 s. */
-@media (hover: none) {
-  #egg { opacity: 0.05; animation: eggtwinkle 7s infinite; }
-  @keyframes eggtwinkle {
-    0%, 93%, 100% { opacity: 0.05; box-shadow: none; transform: none; }
-    95% { opacity: 0.9; box-shadow: 0 0 18px rgba(245,158,11,0.9); transform: scale(1.3); }
-    97% { opacity: 0.05; box-shadow: none; transform: none; }
-  }
-}
-    button, #egg { touch-action: manipulation; }
-input[type="text"], input[type="email"], input[type="password"] {
-  font-size: 16px; /* empêche l'auto-zoom iOS au focus */
-}
+
+    /* ---------- 🥚 easter egg ---------- */
+    #egg { position: absolute; width: 15px; height: 15px; cursor: pointer;
+      border-radius: 50% 50% 50% 50% / 60% 60% 40% 40%;
+      background: radial-gradient(circle at 35% 30%, #fef3c7, #f59e0b);
+      opacity: 0.07; transition: opacity 0.3s, transform 0.3s; z-index: 2;
+      touch-action: manipulation; }
+    #egg:hover { opacity: 0.85; transform: scale(1.35);
+      box-shadow: 0 0 14px rgba(245,158,11,0.8); }
+    /* Tactile (iPad…) : pas de survol possible → quasi invisible en permanence,
+       avec un éclair furtif (~0,3 s) toutes les 7 s. */
+    @media (hover: none) {
+      #egg { opacity: 0.05; animation: eggtwinkle 7s infinite; }
+      @keyframes eggtwinkle {
+        0%, 93%, 100% { opacity: 0.05; box-shadow: none; transform: none; }
+        95% { opacity: 0.9; box-shadow: 0 0 18px rgba(245,158,11,0.9); transform: scale(1.3); }
+        97% { opacity: 0.05; box-shadow: none; transform: none; }
+      }
+    }
+    .egg-toast { margin-top: 14px; padding: 13px 18px; border-radius: 14px;
+      background: linear-gradient(135deg, rgba(245,158,11,0.2), rgba(168,85,247,0.2));
+      border: 1px solid rgba(245,158,11,0.5); font-weight: 700; color: #fcd34d; }
+
+    /* Tactile : pas de zoom parasite au double-tap sur les boutons */
+    button, #egg, .choice-btn { touch-action: manipulation; }
   </style>
 </head>
 <body>
@@ -528,7 +535,7 @@ const esc = (s) => String(s).replaceAll("&", "&amp;").replaceAll("<", "&lt;")
   .replaceAll(">", "&gt;").replaceAll('"', "&quot;");
 const nowIso = () => new Date().toISOString();
 
-/* ========================= PARTICULES ========================= */
+/* ========================= PARTICULES + MODE CALME ========================= */
 (function spawnParticles() {
   const fx = $("fx");
   const N = 14;
@@ -545,10 +552,14 @@ const nowIso = () => new Date().toISOString();
     fx.appendChild(p);
   }
 })();
-// Mode calme pendant les questions : fond assombri pour la lisibilité.
-new MutationObserver(() => {
-  document.body.classList.toggle("calm", !$("play-question").hidden);
-}).observe(document.body, { attributes: true, subtree: true, childList: true });
+
+// Mode calme : particules atténuées pendant une question chronométrée
+// (lisibilité), vive partout ailleurs. Appelé à chaque changement d'écran,
+// sans observer DOM — c'était l'ancienne source de bug.
+function updateCalm() {
+  const inQuestion = !$("view-play").hidden && !$("play-question").hidden;
+  document.body.classList.toggle("calm", inQuestion);
+}
 
 /* ========================= ACCÈS DONNÉES ========================= */
 async function fetchGameState() {
@@ -630,7 +641,7 @@ function connectRealtime() {
     });
 }
 
-// Repli si Realtime tombe : on récupère l'état toutes les 8 s.
+// Repli si Realtime tombe : état récupéré toutes les 8 s.
 setInterval(async () => {
   try {
     const st = await fetchGameState();
@@ -650,6 +661,7 @@ function route() {
   if (target === "admin") initAdmin();
   if (target === "play" && !me) { location.hash = "#home"; return; }
   window.scrollTo(0, 0);
+  updateCalm();
 }
 window.addEventListener("hashchange", route);
 
@@ -676,6 +688,7 @@ function applyState(st) {
   shownKey = key;
   if (!$("view-play").hidden && me) renderPlayerStage();
   if (!$("view-admin").hidden && isAdmin() && currentTab === "live") renderLiveStage(true);
+  updateCalm();
 }
 
 function onAnswerInserted(row) {
@@ -739,6 +752,7 @@ setInterval(() => {
 
 function showStage(id) {
   ["play-lobby", "play-question", "play-reveal", "play-ended"].forEach((x) => { $(x).hidden = (x !== id); });
+  updateCalm();
 }
 
 function renderPlayerStage() {
@@ -764,10 +778,12 @@ async function renderLobby() {
 }
 
 /* ---------- 🥚 EASTER EGG ---------- */
-// Un mini-œuf doré, opacité 7 %, posé au hasard sur la carte d'attente.
-// Un clic dessus (le survol le révèle) insère +100 pts dans answers
-// (q_index = -1 : une seule fois par joueur grâce à l'index unique).
-// Le bonus est ensuite compté normalement dans le classement.
+// Mini-œuf doré, position aléatoire sur la carte d'attente.
+// Souris : opacité 7 %, révélé au survol.
+// Tactile : opacité 5 % + éclair furtif (~0,3 s) toutes les 7 s.
+// Un clic/tap insère +100 pts dans answers (q_index = -1, une seule
+// fois par joueur et par partie via l'index unique). Sommé normalement
+// dans le classement.
 let eggFound = false;
 
 function spawnEgg() {
@@ -789,7 +805,7 @@ async function grabEgg() {
   if (eggFound) return;
   eggFound = true;
   const egg = $("egg");
-  if (egg) { egg.style.opacity = "1"; egg.style.transform = "scale(1.8)"; }
+  if (egg) { egg.style.opacity = "1"; egg.style.transform = "scale(1.8)"; egg.style.animation = "none"; }
   try {
     const { error } = await sb.from("answers").insert({
       player_id: me.id,
@@ -798,9 +814,8 @@ async function grabEgg() {
       correct: true,
       points: EGG_POINTS
     });
-    // 23505 = violation de l'index unique : l'œuf a déjà été pris.
+    // 23505 = violation de l'index unique : déjà pris (ou déjà possédé).
     if (error && error.code === "23505") {
-      eggFound = true;
       announceEgg("🥚 L'œuf a déjà été trouvé pendant cette partie !");
       return;
     }
@@ -839,6 +854,7 @@ async function renderQuestionStage() {
     $("q-text").textContent = "Impossible de charger la question : " + err.message;
     return;
   }
+  // Garde-fou : l'état peut avoir changé pendant le chargement.
   if (!gameState || gameState.status !== "question") return;
   const q = questionsCache[gameState.question_index];
   if (!q) { $("q-text").textContent = "Question introuvable."; return; }
@@ -969,6 +985,7 @@ async function initAdmin() {
     liveTotal = null;
     applyState(await fetchGameState().catch(() => null));
   }
+  updateCalm();
 }
 
 function switchTab(tab) {
@@ -1017,7 +1034,7 @@ async function renderLiveLobby() {
       : "Personne n\u2019est encore arrivé.") + "</p>" +
     '<div class="row"><button id="live-btn-start">🚀 Lancer la partie</button>' +
     '<button id="live-btn-reset" class="danger small">♻️ Réinitialiser la partie</button></div>' +
-    '<p class="muted" style="margin-top: 12px;">Astuce : "Réinitialiser" purge les réponses et les joueurs avant une nouvelle manche.</p>';
+    '<p class="muted" style="margin-top: 12px;">Astuce : "Réinitialiser" purge les réponses (œuf doré compris) et les joueurs avant une nouvelle manche.</p>';
   $("live-btn-start").addEventListener("click", startGame);
   $("live-btn-reset").addEventListener("click", resetGame);
 }
@@ -1076,6 +1093,8 @@ async function revealQuestion() {
 
 async function renderLiveReveal() {
   const stage = $("live-stage");
+  // Recompte à chaque révélation : le cache peut être périmé
+  // (questions ajoutées/supprimées en pleine partie).
   const total = await ensureLiveTotal();
   const isLast = total !== null && gameState && Number(gameState.question_index) + 1 >= total;
   stage.innerHTML =
@@ -1096,6 +1115,8 @@ async function nextQuestion() {
   try {
     const next = gameState ? Number(gameState.question_index) + 1 : 0;
     const total = await ensureLiveTotal();
+    // Fin de partie si on dépasse la dernière question : jamais de
+    // "question fantôme", même si le comptage avait échoué avant.
     if (total !== null && next >= total) {
       await patchState({ status: "ended" }, { action: "end_game", details: "Partie terminée (dernière question atteinte)" });
       return;
