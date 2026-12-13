@@ -1,18 +1,17 @@
+OK, on abandonne le panneau — je te colle tout directement dans le chat, en 2 messages pour éviter la coupure. **Envoie « suite » après ce message** et je te donne la partie 2 (tout le JavaScript).
+
+**Partie 1/2 — SQL de config, CSS néon/dark, structure HTML :**
+
+```html
 <!DOCTYPE html>
 <!--
   ============================================================================
-  QUIZ LIVE (temps réel) — Configuration Supabase
+  QUIZ LIVE NEON — Configuration Supabase
   ============================================================================
-  ⚠️ Deux nouveautés par rapport à la version précédente :
-    - la librairie officielle supabase-js est chargée via CDN ;
-    - Supabase Realtime pousse les changements instantanément (WebSocket),
-      avec repli automatique sur polling lent si Realtime échoue.
-
-  1) Éditeur SQL Supabase — script complet (idempotent) :
+  1) Éditeur SQL Supabase — exécuter ce bloc :
 
   create extension if not exists pgcrypto;
 
-  -- Questions (visibles par tous, modifiables par les admins connectés)
   create table if not exists questions (
     id bigint generated always as identity primary key,
     question text not null,
@@ -32,10 +31,9 @@
   create policy "modification questions" on questions for update to authenticated using (true) with check (true);
   create policy "suppression questions"  on questions for delete to authenticated using (true);
 
-  -- État global de la partie (une seule ligne, id=1)
   create table if not exists game_state (
     id int primary key default 1 check (id = 1),
-    status text not null default 'lobby',   -- lobby | question | reveal | ended
+    status text not null default 'lobby',
     question_index int not null default 0,
     question_started_at timestamptz,
     question_duration int not null default 20
@@ -43,13 +41,13 @@
   insert into game_state (id) values (1) on conflict do nothing;
   alter table game_state enable row level security;
   grant select on public.game_state to anon;
-  grant select, update, insert on public.game_state to authenticated;
+  grant select on public.game_state to authenticated;
+  grant update, insert on public.game_state to authenticated;
   drop policy if exists "lecture etat" on game_state;
   drop policy if exists "maj etat" on game_state;
   create policy "lecture etat" on game_state for select using (true);
   create policy "maj etat"     on game_state for update to authenticated using (true) with check (true);
 
-  -- Joueurs présents
   create table if not exists players (
     id uuid primary key default gen_random_uuid(),
     name text not null,
@@ -68,7 +66,6 @@
   create policy "presence joueur" on players for update using (true);
   create policy "purge joueurs"   on players for delete to authenticated using (true);
 
-  -- Réponses (une seule par joueur et par question, via index unique)
   create table if not exists answers (
     id bigint generated always as identity primary key,
     player_id uuid not null references players(id) on delete cascade,
@@ -90,8 +87,6 @@
   create policy "envoi reponse"    on answers for insert with check (true);
   create policy "purge reponses"   on answers for delete to authenticated using (true);
 
-  -- Journal admin (inscriptible par un admin connecté, lisible UNIQUEMENT
-  -- dans le dashboard Supabase : aucune policy SELECT volontairement)
   create table if not exists admin_logs (
     id bigint generated always as identity primary key,
     admin_email text not null,
@@ -104,20 +99,16 @@
   drop policy if exists "ecriture logs" on admin_logs;
   create policy "ecriture logs" on admin_logs for insert to authenticated with check (true);
 
-  -- ⚡ TEMPS RÉEL : indispensable pour le mode live.
-  -- Ajoute les tables à la publication Realtime :
+  -- TEMPS RÉEL (obligatoire pour le live) :
   alter publication supabase_realtime add table game_state;
   alter publication supabase_realtime add table answers;
-  -- (Si ces lignes échouent : Dashboard > Database > Replication >
-  --  active game_state et answers manuellement.)
+  -- (erreur "already in publication" = déjà fait, c'est bon)
 
-  2) Clés : Settings > API Keys > "Publishable" (sb_publishable_...) +
-     URL du projet, dans SUPABASE_URL / SUPABASE_PUBLISHABLE_KEY ci-dessous.
-
-  3) Comptes présentateurs : Authentication > Users > Add user
-     (email + mot de passe, "Auto Confirm User").
+  2) Clés : SUPABASE_URL + SUPABASE_PUBLISHABLE_KEY (sb_publishable_...).
+  3) Présentateurs : Authentication > Users > Add user (auto-confirm).
 
   Barème : bonne réponse = 100 pts + jusqu'à 900 pts selon la rapidité.
+  🥚 Easter egg caché dans la salle d'attente : +100 pts (voir spawnEgg()).
   ============================================================================
 -->
 <html lang="fr">
@@ -126,119 +117,207 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Quiz Live</title>
   <link rel="icon" href="data:,">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link href="https://fonts.googleapis.com/css2?family=Baloo+2:wght@500;700;800&family=Poppins:wght@400;500;600;700&display=swap" rel="stylesheet">
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
   <style>
     :root {
-      --primary: #6d4aff;
-      --primary-dark: #5438cc;
-      --bg: #f4f2ff;
-      --card: #ffffff;
-      --text: #241f3d;
-      --muted: #6f6a8a;
-      --ok: #16a34a;
-      --bad: #dc2626;
+      --bg: #14102a;
+      --bg2: #1d1740;
+      --card: rgba(255,255,255,0.055);
+      --card-border: rgba(255,255,255,0.12);
+      --text: #f3f0ff;
+      --muted: #a89ec9;
+      --primary: #8b5cf6;
+      --primary2: #c084fc;
+      --neon: #a855f7;
+      --ok: #34d399;
+      --bad: #f87171;
     }
     * { box-sizing: border-box; margin: 0; padding: 0; }
+    html { scroll-behavior: smooth; }
     body {
-      font-family: "Segoe UI", system-ui, -apple-system, sans-serif;
-      background: var(--bg);
+      font-family: "Poppins", system-ui, sans-serif;
+      background:
+        radial-gradient(1100px 600px at 80% -10%, rgba(139,92,246,0.22), transparent 60%),
+        radial-gradient(900px 500px at 0% 110%, rgba(192,132,252,0.14), transparent 55%),
+        linear-gradient(160deg, var(--bg), var(--bg2));
+      background-attachment: fixed;
       color: var(--text);
       min-height: 100vh;
-      display: flex;
-      flex-direction: column;
+      display: flex; flex-direction: column;
+      overflow-x: hidden;
     }
-    header { background: var(--card); border-bottom: 1px solid #e6e2f7; padding: 14px 24px; }
+    /* ---------- particules flottantes ---------- */
+    #fx { position: fixed; inset: 0; pointer-events: none; z-index: 0; overflow: hidden;
+      transition: opacity 0.8s; }
+    body.calm #fx { opacity: 0.12; }
+    .particle { position: absolute; border-radius: 40% 60% 55% 45%;
+      background: linear-gradient(135deg, rgba(168,85,247,0.55), rgba(96,165,250,0.35));
+      animation: floaty linear infinite; }
+    @keyframes floaty {
+      0%   { transform: translateY(0) rotate(0deg); opacity: 0; }
+      10%  { opacity: 1; }
+      90%  { opacity: 1; }
+      100% { transform: translateY(-110vh) rotate(320deg); opacity: 0; }
+    }
+    header, main, footer { position: relative; z-index: 1; }
+
+    header { padding: 16px 24px; }
     header .inner {
-      max-width: 760px; margin: 0 auto; font-weight: 700;
-      color: var(--primary); font-size: 1.2rem;
+      max-width: 760px; margin: 0 auto;
       display: flex; justify-content: space-between; align-items: center;
+      background: var(--card); border: 1px solid var(--card-border);
+      backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px);
+      border-radius: 18px; padding: 12px 20px;
+      box-shadow: 0 8px 32px rgba(0,0,0,0.35);
     }
+    .brand { display: flex; align-items: center; gap: 12px;
+      font-family: "Baloo 2", cursive; font-size: 1.45rem; font-weight: 800;
+      background: linear-gradient(90deg, #c4b5fd, #f0abfc);
+      -webkit-background-clip: text; background-clip: text; color: transparent; }
     #rt-badge { font-size: 0.75rem; font-weight: 600; color: var(--muted); }
-    main { flex: 1; width: 100%; max-width: 760px; margin: 0 auto; padding: 28px 20px; }
-    .view[hidden], .stage[hidden] { display: none; }
+    main { flex: 1; width: 100%; max-width: 760px; margin: 0 auto; padding: 28px 20px 48px; }
+
     .card {
       background: var(--card);
-      border: 1px solid #e6e2f7;
-      border-radius: 14px;
-      padding: 26px;
+      border: 1px solid var(--card-border);
+      backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px);
+      border-radius: 20px;
+      padding: 28px;
       margin-bottom: 22px;
-      box-shadow: 0 2px 10px rgba(40, 20, 90, 0.05);
+      box-shadow: 0 10px 40px rgba(0,0,0,0.35);
+      position: relative;
     }
-    h1 { font-size: 1.7rem; margin-bottom: 8px; }
-    h2 { font-size: 1.25rem; margin-bottom: 12px; }
+    h1 { font-family: "Baloo 2", cursive; font-size: 2rem; margin-bottom: 8px;
+      background: linear-gradient(90deg, #e9d5ff, #f0abfc);
+      -webkit-background-clip: text; background-clip: text; color: transparent; }
+    h2 { font-family: "Baloo 2", cursive; font-size: 1.35rem; margin-bottom: 12px; }
     .muted { color: var(--muted); margin-bottom: 16px; }
-    label { display: block; font-weight: 600; margin-bottom: 6px; }
+    label { display: block; font-weight: 600; margin-bottom: 6px; font-size: 0.95rem; }
     input[type="text"], input[type="email"], input[type="password"], textarea {
-      width: 100%; padding: 11px 13px; border: 1px solid #cfc9ea;
-      border-radius: 9px; font: inherit; background: #fbfaff;
+      width: 100%; padding: 13px 15px;
+      background: rgba(0,0,0,0.25); color: var(--text);
+      border: 1px solid rgba(255,255,255,0.18);
+      border-radius: 12px; font: inherit;
     }
-    input:focus, textarea:focus { outline: 2px solid var(--primary); border-color: var(--primary); }
-    textarea { min-height: 190px; font-family: ui-monospace, Consolas, monospace; font-size: 0.9rem; resize: vertical; }
+    input::placeholder, textarea::placeholder { color: #6f679a; }
+    input:focus, textarea:focus { outline: 2px solid var(--primary); border-color: var(--primary);
+      box-shadow: 0 0 16px rgba(139,92,246,0.35); }
+    textarea { min-height: 190px; font-family: ui-monospace, Consolas, monospace;
+      font-size: 0.88rem; resize: vertical; }
     button {
-      font: inherit; font-weight: 600; border: none; border-radius: 9px;
-      padding: 12px 22px; cursor: pointer; background: var(--primary);
-      color: #fff; transition: background 0.15s;
+      font: inherit; font-weight: 600; border: none; border-radius: 999px;
+      padding: 13px 26px; cursor: pointer; color: #fff;
+      background: linear-gradient(135deg, #7c3aed, #a855f7);
+      box-shadow: 0 0 20px rgba(168,85,247,0.45);
+      transition: transform 0.15s, box-shadow 0.15s, filter 0.15s;
     }
-    button:hover { background: var(--primary-dark); }
-    button:disabled { opacity: 0.5; cursor: not-allowed; }
-    button.secondary { background: transparent; color: var(--primary); border: 2px solid var(--primary); }
-    button.secondary:hover { background: #f1edff; }
-    button.danger { background: #fee2e2; color: var(--bad); }
-    button.danger:hover { background: #fecaca; }
-    button.small { padding: 8px 14px; font-size: 0.9rem; }
+    button:hover:not(:disabled) { transform: translateY(-2px);
+      box-shadow: 0 0 30px rgba(168,85,247,0.7); filter: brightness(1.1); }
+    button:disabled { opacity: 0.45; cursor: not-allowed; box-shadow: none; }
+    button.secondary { background: transparent; color: var(--primary2);
+      border: 2px solid rgba(192,132,252,0.6); box-shadow: none; }
+    button.secondary:hover:not(:disabled) { background: rgba(168,85,247,0.12);
+      box-shadow: 0 0 16px rgba(168,85,247,0.3); }
+    button.danger { background: linear-gradient(135deg, #b91c1c, #ef4444);
+      box-shadow: 0 0 18px rgba(239,68,68,0.4); }
+    button.small { padding: 8px 16px; font-size: 0.88rem; }
     .row { display: flex; gap: 12px; flex-wrap: wrap; align-items: center; }
     .status { margin-top: 14px; font-size: 0.95rem; }
     .status.error { color: var(--bad); }
     .status.success { color: var(--ok); }
 
-    .timer-track { height: 10px; background: #e6e2f7; border-radius: 5px; overflow: hidden; margin: 14px 0 6px; }
-    .timer-fill { height: 100%; background: var(--primary); width: 100%; }
+    .timer-track { height: 12px; background: rgba(255,255,255,0.1);
+      border-radius: 6px; overflow: hidden; margin: 16px 0 8px;
+      box-shadow: inset 0 0 8px rgba(0,0,0,0.4); }
+    .timer-fill { height: 100%; width: 100%;
+      background: linear-gradient(90deg, #7c3aed, #d946ef);
+      box-shadow: 0 0 14px rgba(217,70,239,0.8); }
     .timer-text { font-weight: 700; color: var(--muted); font-size: 0.9rem; }
 
     .choice-btn {
-      display: block; width: 100%; text-align: left; margin-bottom: 12px;
-      background: #fbfaff; color: var(--text); border: 2px solid #ddd7f5;
-      font-weight: 500;
+      display: block; width: 100%; text-align: left; margin-bottom: 13px;
+      background: rgba(255,255,255,0.06); color: var(--text);
+      border: 2px solid rgba(255,255,255,0.14);
+      font-weight: 500; padding: 15px 20px;
     }
-    .choice-btn:hover:not(:disabled) { border-color: var(--primary); background: #fff; }
-    .choice-btn.picked { border-color: var(--primary); background: #f1edff; }
+    .choice-btn:hover:not(:disabled) { border-color: var(--neon);
+      box-shadow: 0 0 18px rgba(168,85,247,0.5); }
+    .choice-btn.picked { border-color: var(--neon);
+      background: rgba(168,85,247,0.22);
+      box-shadow: 0 0 22px rgba(168,85,247,0.55); }
 
     table { width: 100%; border-collapse: collapse; }
-    th, td { text-align: left; padding: 9px 8px; border-bottom: 1px solid #eeebfa; font-size: 0.92rem; }
-    th { color: var(--muted); font-size: 0.8rem; text-transform: uppercase; letter-spacing: 0.4px; }
-    .pill { display: inline-block; background: #f1edff; color: var(--primary);
-      border-radius: 999px; padding: 3px 12px; font-weight: 700; font-size: 0.85rem; margin-right: 6px; }
-    .q-item { border: 1px solid #e6e2f7; border-radius: 10px; padding: 13px 15px;
-      margin-bottom: 12px; background: #fbfaff; }
+    th, td { text-align: left; padding: 10px 8px;
+      border-bottom: 1px solid rgba(255,255,255,0.08); font-size: 0.93rem; }
+    th { color: var(--muted); font-size: 0.78rem; text-transform: uppercase; letter-spacing: 0.5px; }
+    .pill { display: inline-block; background: rgba(168,85,247,0.18); color: var(--primary2);
+      border: 1px solid rgba(168,85,247,0.35);
+      border-radius: 999px; padding: 4px 14px; font-weight: 600; font-size: 0.85rem;
+      margin: 3px 6px 3px 0; }
+    .q-item { border: 1px solid rgba(255,255,255,0.1); border-radius: 14px;
+      padding: 15px 17px; margin-bottom: 12px; background: rgba(0,0,0,0.18); }
     .q-item .q-text { font-weight: 600; margin-bottom: 5px; }
     .q-item .q-choices { color: var(--muted); font-size: 0.88rem; margin-bottom: 10px; }
     .qc-ok { color: var(--ok); font-weight: 600; }
     .q-actions { display: flex; gap: 8px; flex-wrap: wrap; }
     .editor .choice-line { display: flex; gap: 10px; align-items: center; margin-bottom: 8px; }
-    .editor .choice-line input[type="radio"] { width: auto; }
+    .editor .choice-line input[type="radio"] { width: auto; accent-color: var(--primary); }
     .editor .choice-line input[type="text"] { flex: 1; }
     .report { max-height: 220px; overflow-y: auto; font-size: 0.88rem; }
     .report ul { padding-left: 18px; }
     .tabs { display: flex; gap: 8px; margin-bottom: 20px; flex-wrap: wrap; }
-    .tab-btn { background: #ece8fb; color: var(--muted); border-radius: 999px; padding: 9px 18px; }
-    .tab-btn.active { background: var(--primary); color: #fff; }
+    .tab-btn { background: rgba(255,255,255,0.07); color: var(--muted);
+      border: 1px solid rgba(255,255,255,0.1); }
+    .tab-btn.active { background: linear-gradient(135deg, #7c3aed, #a855f7); color: #fff;
+      box-shadow: 0 0 18px rgba(168,85,247,0.5); }
     .pane[hidden] { display: none; }
     .empty { color: var(--muted); padding: 16px 0; text-align: center; }
     .whoami { display: flex; align-items: center; gap: 10px; font-size: 0.9rem;
-      color: var(--muted); margin-bottom: 16px; }
+      color: var(--muted); margin-bottom: 16px; flex-wrap: wrap; }
     .whoami strong { color: var(--text); }
     .live-dot { display: inline-block; width: 9px; height: 9px; border-radius: 50%;
-      background: var(--bad); margin-right: 6px; animation: blink 1.2s infinite; }
+      background: var(--bad); margin-right: 6px; animation: blink 1.2s infinite;
+      box-shadow: 0 0 8px rgba(248,113,113,0.9); }
     @keyframes blink { 50% { opacity: 0.25; } }
-    footer { text-align: center; padding: 16px; color: var(--muted); font-size: 0.85rem; }
+    footer { text-align: center; padding: 20px; color: var(--muted); font-size: 0.85rem; }
     footer a { color: var(--muted); }
+    .view[hidden], .stage[hidden] { display: none; }
+    /* ---- easter egg : mini-œuf quasi invisible dans la salle d'attente ---- */
+    #egg { position: absolute; width: 15px; height: 15px; cursor: pointer;
+      border-radius: 50% 50% 50% 50% / 60% 60% 40% 40%;
+      background: radial-gradient(circle at 35% 30%, #fef3c7, #f59e0b);
+      opacity: 0.07; transition: opacity 0.3s, transform 0.3s; z-index: 2; }
+    #egg:hover { opacity: 0.85; transform: scale(1.35);
+      box-shadow: 0 0 14px rgba(245,158,11,0.8); }
+    .egg-toast { margin-top: 14px; padding: 13px 18px; border-radius: 14px;
+      background: linear-gradient(135deg, rgba(245,158,11,0.2), rgba(168,85,247,0.2));
+      border: 1px solid rgba(245,158,11,0.5); font-weight: 700; color: #fcd34d; }
   </style>
 </head>
 <body>
 
+<div id="fx"></div>
+
 <header>
   <div class="inner">
-    <span>🎯 Quiz Live</span>
+    <span class="brand">
+      <svg width="34" height="30" viewBox="0 0 68 60" aria-hidden="true">
+        <polygon points="10,26 4,4 26,16" fill="#8b5cf6"/>
+        <polygon points="58,26 64,4 42,16" fill="#8b5cf6"/>
+        <polygon points="13,22 9,9 22,16" fill="#f0abfc"/>
+        <polygon points="55,22 59,9 46,16" fill="#f0abfc"/>
+        <ellipse cx="34" cy="34" rx="27" ry="24" fill="#8b5cf6"/>
+        <ellipse cx="24" cy="31" rx="7" ry="8" fill="#fff"/>
+        <ellipse cx="44" cy="31" rx="7" ry="8" fill="#fff"/>
+        <circle cx="25" cy="33" r="3" fill="#241f3d"/>
+        <circle cx="43" cy="33" r="3" fill="#241f3d"/>
+        <path d="M31 42 q3 3 6 0" stroke="#241f3d" stroke-width="2" fill="none" stroke-linecap="round"/>
+        <circle cx="34" cy="52" r="5" fill="#fbbf24"/>
+      </svg>
+      Quiz Live
+    </span>
     <span id="rt-badge">connexion…</span>
   </div>
 </header>
@@ -248,11 +327,12 @@
   <section id="view-home" class="view" aria-labelledby="home-title">
     <div class="card">
       <h1 id="home-title">Rejoins la partie !</h1>
-      <p class="muted">Le présentateur lance les questions depuis son écran, tout arrive en direct. Réponds vite : plus tu es rapide, plus tu marques de points (jusqu'à 1000 par question).</p>
+      <p class="muted">Le présentateur lance les questions depuis son écran, tout arrive en direct. Réponds vite : plus tu es rapide, plus tu marques de points (jusqu'à 1000 par question). 👀 On dit qu'un œuf doré se cache quelque part…</p>
       <label for="player-name">Ton pseudo</label>
-      <input type="text" id="player-name" maxlength="25" placeholder="Ex. : Ava" autocomplete="off">
+      <input type="text" id="player-name" maxlength="25" placeholder="Ex. : Elias" autocomplete="off">
       <div class="row" style="margin-top: 18px;">
         <button id="btn-join">Rejoindre la partie ▶</button>
+        <a href="#admin" style="align-self: center; color: var(--muted); font-size: 0.88rem;">Espace présentateur</a>
       </div>
       <p id="home-status" class="status" role="status"></p>
     </div>
@@ -301,7 +381,6 @@
       <input type="password" id="admin-pass" autocomplete="current-password">
       <div class="row" style="margin-top: 16px;">
         <button id="btn-admin-login">Se connecter</button>
-        <a href="#home" style="align-self: center; color: var(--muted); font-size: 0.88rem;">Retour</a>
       </div>
       <p id="login-error" class="status error" role="alert"></p>
     </div>
@@ -317,16 +396,14 @@
         <button class="tab-btn" id="btn-tab-questions" data-tab="questions">❓ Questions</button>
       </div>
 
-      <!-- ---------- Live ---------- -->
       <div class="pane" id="pane-live">
         <div class="card">
           <h2>Pilotage de la partie</h2>
-          <p class="muted">Barème : bonne réponse = 500 pts + jusqu'à 500 pts selon la rapidité (chrono de <span id="live-duration"></span> s par question).</p>
+          <p class="muted">Barème : bonne réponse = 100 pts + jusqu'à 900 pts selon la rapidité (chrono de <span id="live-duration"></span> s par question).</p>
           <div id="live-stage"></div>
         </div>
       </div>
 
-      <!-- ---------- Questions ---------- -->
       <div class="pane" id="pane-questions" hidden>
         <div class="card">
           <h2>Gestion des questions</h2>
@@ -367,36 +444,37 @@
 
 <footer>Fait avec 💜 — <a href="#admin">espace présentateur</a></footer>
 
+<!-- PARTIE 2/2 : le JavaScript arrive dans le prochain message -->
+**Partie 2/2 — tout le JavaScript** (colle-le juste avant `</body></html>`, à la place du commentaire `<!-- PARTIE 2/2 -->`) :
+
+```html
 <script>
 "use strict";
 
 /* ========================= CONFIGURATION ========================= */
-const SUPABASE_URL = "https://lvfuvillpwygwrwighkz.supabase.co";
-const SUPABASE_PUBLISHABLE_KEY = "sb_publishable_x44fxECchjXSgg09Q2uUBg_65IK4EFi";
+const SUPABASE_URL = "https://VOTRE-PROJET.supabase.co";
+const SUPABASE_PUBLISHABLE_KEY = "VOTRE_CLE_PUBLISHABLE";
 
-const QUESTION_DURATION = 20; // secondes par question
-const BASE_POINTS  = 500;     // récompense une bonne réponse…
-const SPEED_POINTS = 500;     // …et la rapidité (1000 pts max au total)
+const QUESTION_DURATION = 20;   // secondes par question
+const BASE_POINTS  = 100;
+const SPEED_POINTS = 900;
+const EGG_POINTS   = 100;       // easter egg 🥚
+const EGG_Q_INDEX  = -1;        // ligne "answers" dédiée au bonus
 
-const FALLBACK_POLL_MS = 8000;   // repli si Realtime indisponible
-const HEARTBEAT_MS     = 6000;   // présence joueur
+const FALLBACK_POLL_MS = 8000;
+const HEARTBEAT_MS     = 6000;
 
 /* ========================= CLIENT SUPABASE ========================= */
-// supabase-js gère automatiquement : les en-têtes (apikey / Authorization),
-// la persistance et le rafraîchissement de la session admin, et Realtime.
 const sb = supabase.createClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY);
-
 function throwIfError(error, prefix) {
   if (error) throw new Error((prefix ? prefix + " : " : "") + error.message);
 }
 
 /* ========================= SESSION ADMIN ========================= */
-// true dès que supabase-js confirme une session (mise à jour par l'écouteur).
 let adminSession = null;
 
 sb.auth.onAuthStateChange((_event, session) => {
   adminSession = session;
-  // Si l'écran admin est visible, met à jour l'affichage connexion/déconnexion.
   if (!$("view-admin").hidden) initAdmin();
 });
 
@@ -417,8 +495,8 @@ async function tryLogin() {
     logAction("login", "Connexion réussie");
     initAdmin();
   } catch (err) {
-    // Un échec de login n'est pas journalisable (écriture réservée aux
-    // admins déjà connectés) : visible dans Authentication > Logs.
+    // Un login raté n'est pas journalisable (écriture réservée aux admins
+    // connectés) : visible dans Authentication > Logs du dashboard.
     errEl.textContent = err.message;
   } finally {
     $("btn-admin-login").disabled = false;
@@ -433,7 +511,6 @@ async function logout() {
 }
 
 /* ========================= JOURNAL ADMIN ========================= */
-// Fire-and-forget : une panne de log n'interrompt jamais l'action.
 function logAction(action, details) {
   if (!isAdmin()) return;
   sb.from("admin_logs").insert([{
@@ -448,6 +525,28 @@ const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s).replaceAll("&", "&amp;").replaceAll("<", "&lt;")
   .replaceAll(">", "&gt;").replaceAll('"', "&quot;");
 const nowIso = () => new Date().toISOString();
+
+/* ========================= PARTICULES ========================= */
+(function spawnParticles() {
+  const fx = $("fx");
+  const N = 14;
+  for (let i = 0; i < N; i++) {
+    const p = document.createElement("div");
+    p.className = "particle";
+    const size = 6 + Math.random() * 18;
+    p.style.width = size + "px";
+    p.style.height = size * (0.7 + Math.random() * 0.6) + "px";
+    p.style.left = Math.random() * 100 + "vw";
+    p.style.top = (100 + Math.random() * 30) + "vh";
+    p.style.animationDuration = (14 + Math.random() * 22) + "s";
+    p.style.animationDelay = (-Math.random() * 30) + "s";
+    fx.appendChild(p);
+  }
+})();
+// Mode calme pendant les questions : fond assombri pour la lisibilité.
+new MutationObserver(() => {
+  document.body.classList.toggle("calm", !$("play-question").hidden);
+}).observe(document.body, { attributes: true, subtree: true, childList: true });
 
 /* ========================= ACCÈS DONNÉES ========================= */
 async function fetchGameState() {
@@ -503,8 +602,6 @@ async function leaderboardHtml(limit) {
 }
 
 /* ========================= REALTIME ========================= */
-// Canal unique : pousse les changements de game_state (tous) et de answers
-// (insertions) à tous les clients connectés. Indicateur d'état dans le header.
 let rtChannel = null;
 let rtOk = false;
 
@@ -531,7 +628,7 @@ function connectRealtime() {
     });
 }
 
-// Repli : si Realtime tombe, on récupère l'état toutes les 8 s.
+// Repli si Realtime tombe : on récupère l'état toutes les 8 s.
 setInterval(async () => {
   try {
     const st = await fetchGameState();
@@ -557,23 +654,20 @@ window.addEventListener("hashchange", route);
 /* ================================================================
    ÉTAT PARTAGÉ + DIFFUSION
    ================================================================ */
-let me = null;            // { id, name } — conservé en localStorage
+let me = null;
 let gameState = null;
-let shownKey = "";        // dernier écran rendu (évite les re-renders)
+let shownKey = "";
 let questionsCache = null;
 
 const PLAYER_STORE = "quizlive_player";
 try { me = JSON.parse(localStorage.getItem(PLAYER_STORE)); } catch (_) { me = null; }
 if (me && !me.id) me = null;
 
-// Point d'entrée unique pour tout changement d'état, qu'il vienne de
-// Realtime (instantané) ou du polling de secours.
 function applyState(st) {
   if (!st) return;
   gameState = st;
   const key = st.status + ":" + st.question_index;
   if (key === shownKey) {
-    // Même étape : met seulement à jour les minuteries.
     if (st.status === "question") tickTimers();
     return;
   }
@@ -582,7 +676,6 @@ function applyState(st) {
   if (!$("view-admin").hidden && isAdmin() && currentTab === "live") renderLiveStage(true);
 }
 
-// Une réponse arrive (Realtime) : côté présentateur, incrémente le compteur.
 function onAnswerInserted(row) {
   if ($("view-admin").hidden || !isAdmin() || currentTab !== "live") return;
   if (!gameState || gameState.status !== "question") return;
@@ -608,7 +701,7 @@ async function refreshLiveCounts() {
 /* ================================================================
    CÔTÉ JOUEUR
    ================================================================ */
-let answered = {};        // q_index -> { choice, correct, points }
+let answered = {};   // q_index -> { choice, correct, points }
 
 async function join() {
   const name = $("player-name").value.trim();
@@ -624,7 +717,7 @@ async function join() {
     answered = {};
     shownKey = "";
     questionsCache = null;
-    // Rattrape l'état courant avant d'afficher.
+    eggFound = false;
     applyState(await fetchGameState());
     location.hash = "#play";
   } catch (err) {
@@ -635,7 +728,6 @@ async function join() {
   }
 }
 
-// Présence : mise à jour périodique de last_seen.
 setInterval(() => {
   if (me && !$("view-play").hidden) {
     sb.from("players").update({ last_seen: nowIso() }).eq("id", me.id)
@@ -666,8 +758,68 @@ async function renderLobby() {
       ? "Joueurs présents : " + data.map((r) => '<span class="pill">' + esc(r.name) + "</span>").join("")
       : "Aucun joueur pour l'instant.";
   } catch (_) {}
+  spawnEgg();
 }
 
+/* ---------- 🥚 EASTER EGG ---------- */
+// Un mini-œuf doré, opacité 7 %, posé au hasard sur la carte d'attente.
+// Un clic dessus (le survol le révèle) insère +100 pts dans answers
+// (q_index = -1 : une seule fois par joueur grâce à l'index unique).
+// Le bonus est ensuite compté normalement dans le classement.
+let eggFound = false;
+
+function spawnEgg() {
+  const old = $("egg");
+  if (old) old.remove();
+  if (eggFound || !me) return;
+  const card = $("play-lobby");
+  if (card.hidden) return;
+  const egg = document.createElement("div");
+  egg.id = "egg";
+  egg.title = "";
+  egg.style.left = (8 + Math.random() * 80) + "%";
+  egg.style.top = (10 + Math.random() * 75) + "%";
+  egg.addEventListener("click", grabEgg);
+  card.appendChild(egg);
+}
+
+async function grabEgg() {
+  if (eggFound) return;
+  eggFound = true;
+  const egg = $("egg");
+  if (egg) { egg.style.opacity = "1"; egg.style.transform = "scale(1.8)"; }
+  try {
+    const { error } = await sb.from("answers").insert({
+      player_id: me.id,
+      q_index: EGG_Q_INDEX,
+      choice: -1,
+      correct: true,
+      points: EGG_POINTS
+    });
+    // 23505 = violation de l'index unique : l'œuf a déjà été pris.
+    if (error && error.code === "23505") {
+      eggFound = true;
+      announceEgg("🥚 L'œuf a déjà été trouvé pendant cette partie !");
+      return;
+    }
+    throwIfError(error, "Bonus non enregistré");
+    announceEgg("🥚✨ Œuf doré trouvé : +100 points pour toute la partie !");
+  } catch (err) {
+    announceEgg("🥚 Œuf trouvé, mais le bonus n'a pas pu être enregistré : " + err.message);
+  }
+}
+
+function announceEgg(msg) {
+  const card = $("play-lobby");
+  const old = card.querySelector(".egg-toast");
+  if (old) old.remove();
+  const toast = document.createElement("p");
+  toast.className = "egg-toast";
+  toast.textContent = msg;
+  card.appendChild(toast);
+}
+
+/* ---------- Question ---------- */
 function questionStartMs() { return gameState.question_started_at ? Date.parse(gameState.question_started_at) : 0; }
 function remainingSec() {
   const elapsed = (Date.now() - questionStartMs()) / 1000;
@@ -685,7 +837,6 @@ async function renderQuestionStage() {
     $("q-text").textContent = "Impossible de charger la question : " + err.message;
     return;
   }
-  // Garde-fou : l'état peut avoir changé pendant le chargement.
   if (!gameState || gameState.status !== "question") return;
   const q = questionsCache[gameState.question_index];
   if (!q) { $("q-text").textContent = "Question introuvable."; return; }
@@ -717,15 +868,12 @@ function lockChoices(picked) {
   msg.className = "status success";
 }
 
-// Minuterie fluide : rafraîchie 4×/s localement, synchronisée sur
-// question_started_at (horodatage serveur) reçue via Realtime.
+// Minuterie fluide : 4×/s localement, calée sur l'horodatage serveur.
 setInterval(() => { if (gameState && gameState.status === "question") tickTimers(); }, 250);
 
 function tickTimers() {
   const rem = remainingSec();
   const dur = gameState.question_duration || QUESTION_DURATION;
-
-  // Joueur
   if (!$("view-play").hidden && !$("play-question").hidden) {
     $("timer-fill").style.width = (rem / dur * 100) + "%";
     $("timer-text").textContent = rem > 0 ? Math.ceil(rem) + " s restantes" : "⏰ Temps écoulé !";
@@ -733,7 +881,6 @@ function tickTimers() {
       $("q-choices").querySelectorAll("button").forEach((b) => { b.disabled = true; });
     }
   }
-  // Présentateur
   const tf = $("live-timer-fill"), tt = $("live-timer-text");
   if (tf && tt && !$("view-admin").hidden) {
     tf.style.width = (rem / dur * 100) + "%";
@@ -840,10 +987,8 @@ async function renderLiveStage(rebuild) {
   if (!isAdmin()) return;
   await ensureLiveTotal();
   $("live-duration").textContent = QUESTION_DURATION;
-
   const st = gameState;
   if (!st) return;
-
   if (rebuild) {
     if (st.status === "lobby") await renderLiveLobby();
     else if (st.status === "question") await renderLiveQuestion(st, true);
@@ -894,8 +1039,8 @@ async function renderLiveQuestion(st, rebuild) {
     try {
       const all = await fetchQuestions();
       const q = all[st.question_index];
-      // Filet de sécurité : si l'index sort du tableau (ex. questions
-      // supprimées en pleine partie), on clôt proprement au lieu de bloquer.
+      // Filet : index hors tableau (questions supprimées en pleine partie)
+      // → clôture propre au lieu d'une question fantôme.
       if (!q) {
         stage.innerHTML = '<p class="empty">Question introuvable — clôture de la partie…</p>';
         await patchState({ status: "ended" }, { action: "end_game", details: "Clôture automatique (question introuvable, index " + st.question_index + ")" });
@@ -929,8 +1074,6 @@ async function revealQuestion() {
 
 async function renderLiveReveal() {
   const stage = $("live-stage");
-  // Recompte les questions à chaque révélation : le cache peut être périmé
-  // (questions ajoutées/supprimées en pleine partie).
   const total = await ensureLiveTotal();
   const isLast = total !== null && gameState && Number(gameState.question_index) + 1 >= total;
   stage.innerHTML =
@@ -951,8 +1094,6 @@ async function nextQuestion() {
   try {
     const next = gameState ? Number(gameState.question_index) + 1 : 0;
     const total = await ensureLiveTotal();
-    // Fin de partie si on dépasse la dernière question : jamais de
-    // "question fantôme", même si le comptage avait échoué avant.
     if (total !== null && next >= total) {
       await patchState({ status: "ended" }, { action: "end_game", details: "Partie terminée (dernière question atteinte)" });
       return;
@@ -977,7 +1118,7 @@ async function renderLiveEnded() {
 }
 
 async function resetGame() {
-  if (!confirm("Réinitialiser la partie ? Toutes les réponses et les joueurs seront supprimés.")) return;
+  if (!confirm("Réinitialiser la partie ? Toutes les réponses (œuf doré compris) et les joueurs seront supprimés.")) return;
   try {
     let { error } = await sb.from("answers").delete().gte("id", 0);
     throwIfError(error, "Purge des réponses impossible");
@@ -1091,7 +1232,7 @@ function toggleEditor(div, q) {
   if (old) old.remove();
   const c = document.createElement("div");
   c.className = "editor editor-open";
-  c.style.cssText = "border-top:1px dashed #d8d2f0;margin-top:12px;padding-top:14px;";
+  c.style.cssText = "border-top:1px dashed rgba(255,255,255,0.2);margin-top:12px;padding-top:14px;";
   const ed = buildEditor(q); c.appendChild(ed.root);
   const acts = document.createElement("div"); acts.className = "q-actions"; acts.style.marginTop = "12px";
   const save = document.createElement("button"); save.className = "small"; save.textContent = "💾 Enregistrer";
