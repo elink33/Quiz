@@ -401,7 +401,17 @@
       box-shadow: 0 0 24px rgba(251,191,36,0.25);
       animation: toastpop 0.45s cubic-bezier(0.2, 1.6, 0.4, 1);
     }
-    @keyframes toastpop { from { transform: scale(0.7); opacity: 0; } to { transform: scale(1); opacity: 1; } }  </style>
+    @keyframes toastpop { from { transform: scale(0.7); opacity: 0; } to { transform: scale(1); opacity: 1; } }       .combo-badge {
+      position: sticky; top: 10px; z-index: 50; margin-left: auto;
+      width: fit-content; padding: 6px 16px; border-radius: 999px;
+      background: linear-gradient(135deg, rgba(249,115,22,0.3), rgba(168,85,247,0.3));
+      border: 1px solid rgba(251,146,60,0.6); font-weight: 800; color: #fdba74;
+      box-shadow: 0 0 18px rgba(249,115,22,0.4);
+      animation: combopop 0.4s cubic-bezier(0.2,1.6,0.4,1);
+      font-size: 0.95rem;
+    }
+    @keyframes combopop { from { transform: scale(0.5); opacity: 0; } to { transform: scale(1); opacity: 1; } }
+</style>
 </head>
 <body>
 
@@ -879,7 +889,7 @@ async function renderLobby() {
 // fois par joueur et par partie via l'index unique). Sommé normalement
 // dans le classement.
 let eggFound = false;
-
+combo = 0;
 function spawnEgg() {
   const old = $("egg");
   if (old) old.remove();
@@ -1062,15 +1072,22 @@ async function submitAnswer(btn, choice, q) {
   const correct = choice === Number(q.correct_index);
   const rem = remainingSec();
   const dur = gameState.question_duration || QUESTION_DURATION;
-  const points = correct ? BASE_POINTS + Math.round(SPEED_POINTS * (rem / dur)) : 0;
+  // Combo : chaque bonne réponse enchaînée = +50 pts de bonus en plus
+  combo = correct ? combo + 1 : 0;
+  const bonus = correct ? combo * 50 : 0;
+  const points = correct ? BASE_POINTS + Math.round(SPEED_POINTS * (rem / dur)) + bonus : 0;
   answered[gameState.question_index] = { choice: choice, correct: correct, points: points };
   lockChoices(choice);
+  if (correct && combo >= 2) {
+    const b = document.createElement("div");
+    b.className = "combo-badge";
+    b.textContent = "🔥 COMBO ×" + combo + "  +" + bonus + " bonus !";
+    document.querySelector("main").prepend(b);
+    setTimeout(() => b.remove(), 3500);
+  }
   const { error } = await sb.from("answers").insert({
-    player_id: me.id,
-    q_index: gameState.question_index,
-    choice: choice,
-    correct: correct,
-    points: points
+    player_id: me.id, q_index: gameState.question_index,
+    choice: choice, correct: correct, points: points
   });
   if (error) {
     const msg = $("q-lockmsg");
@@ -1079,7 +1096,6 @@ async function submitAnswer(btn, choice, q) {
     msg.className = "status error";
   }
 }
-
 async function renderReveal() {
   showStage("play-reveal");
   const idx = gameState.question_index;
