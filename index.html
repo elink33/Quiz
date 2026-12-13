@@ -280,16 +280,26 @@
     footer { text-align: center; padding: 20px; color: var(--muted); font-size: 0.85rem; }
     footer a { color: var(--muted); }
     .view[hidden], .stage[hidden] { display: none; }
-    /* ---- easter egg : mini-œuf quasi invisible dans la salle d'attente ---- */
-    #egg { position: absolute; width: 15px; height: 15px; cursor: pointer;
-      border-radius: 50% 50% 50% 50% / 60% 60% 40% 40%;
-      background: radial-gradient(circle at 35% 30%, #fef3c7, #f59e0b);
-      opacity: 0.07; transition: opacity 0.3s, transform 0.3s; z-index: 2; }
-    #egg:hover { opacity: 0.85; transform: scale(1.35);
-      box-shadow: 0 0 14px rgba(245,158,11,0.8); }
-    .egg-toast { margin-top: 14px; padding: 13px 18px; border-radius: 14px;
-      background: linear-gradient(135deg, rgba(245,158,11,0.2), rgba(168,85,247,0.2));
-      border: 1px solid rgba(245,158,11,0.5); font-weight: 700; color: #fcd34d; }
+    /* ---- easter egg : mini-œuf quasi invisible dans la salle d'attente ---- */#egg { position: absolute; width: 15px; height: 15px; cursor: pointer;
+  border-radius: 50% 50% 50% 50% / 60% 60% 40% 40%;
+  background: radial-gradient(circle at 35% 30%, #fef3c7, #f59e0b);
+  opacity: 0.07; transition: opacity 0.3s, transform 0.3s; z-index: 2;
+  touch-action: manipulation; }
+#egg:hover { opacity: 0.85; transform: scale(1.35);
+  box-shadow: 0 0 14px rgba(245,158,11,0.8); }
+/* Écrans tactiles (iPad…) : pas de survol possible, on le rend
+   trouvable autrement — un scintillement discret toutes les 6 s. */
+@media (hover: none) {
+  #egg { opacity: 0.22; animation: eggtwinkle 6s infinite; }
+  @keyframes eggtwinkle {
+    0%, 88%, 100% { opacity: 0.15; box-shadow: none; }
+    92% { opacity: 0.95; box-shadow: 0 0 16px rgba(245,158,11,0.9); transform: scale(1.3); }
+  }
+}
+    button, #egg { touch-action: manipulation; }
+input[type="text"], input[type="email"], input[type="password"] {
+  font-size: 16px; /* empêche l'auto-zoom iOS au focus */
+}
   </style>
 </head>
 <body>
