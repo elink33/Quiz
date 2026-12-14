@@ -72,8 +72,7 @@
   create unique index if not exists answers_unique on answers (player_id, q_index);
   alter table answers enable row level security;
   grant select, insert on public.answers to anon;
-  grant select, insert on public.answers to authenticated;
-  grant select, delete on public.answers to authenticated;
+  grant select, insert, delete on public.answers to authenticated;
   drop policy if exists "lecture reponses" on answers;
   drop policy if exists "envoi reponse" on answers;
   drop policy if exists "purge reponses" on answers;
@@ -93,7 +92,6 @@
   drop policy if exists "ecriture logs" on admin_logs;
   create policy "ecriture logs" on admin_logs for insert to authenticated with check (true);
 
-  -- TEMPS RÉEL (obligatoire pour le live) :
   alter publication supabase_realtime add table game_state;
   alter publication supabase_realtime add table answers;
   -- (erreur "already in publication" = déjà fait, c'est bon)
@@ -101,9 +99,8 @@
   2) Clés : SUPABASE_URL + SUPABASE_PUBLISHABLE_KEY (sb_publishable_...).
   3) Présentateurs : Authentication > Users > Add user (auto-confirm).
 
-  Barème : bonne réponse = 100 pts + jusqu'à 900 pts selon la rapidité.
-  🥚 Easter egg caché dans la salle d'attente : +100 pts, 1 fois par
-     joueur et par partie (q_index = -1, protégé par l'index unique).
+  Barème : 100 pts + jusqu'à 900 pts de rapidité + 50 pts × combo 🔥
+  🥚 Œuf doré caché dans la salle d'attente : +100 pts, 1 fois par partie.
   ============================================================================
 -->
 <html lang="fr">
@@ -143,7 +140,6 @@
       display: flex; flex-direction: column;
       overflow-x: hidden;
     }
-    /* ---------- particules flottantes ---------- */
     #fx { position: fixed; inset: 0; pointer-events: none; z-index: 0; overflow: hidden;
       transition: opacity 0.8s; }
     body.calm #fx { opacity: 0.12; }
@@ -196,9 +192,8 @@
       border: 1px solid rgba(255,255,255,0.18);
       border-radius: 12px; font: inherit;
     }
-    /* iPad/iOS : ≥16px empêche l'auto-zoom au focus des champs */
     input[type="text"], input[type="email"], input[type="password"] {
-      font-size: 16px;
+      font-size: 16px; /* anti auto-zoom iOS */
     }
     input::placeholder, textarea::placeholder { color: #6f679a; }
     input:focus, textarea:focus { outline: 2px solid var(--primary); border-color: var(--primary);
@@ -283,8 +278,9 @@
     footer { text-align: center; padding: 20px; color: var(--muted); font-size: 0.85rem; }
     footer a { color: var(--muted); }
     .view[hidden], .stage[hidden] { display: none; }
+    button, .choice-btn { touch-action: manipulation; }
 
-    /* ---------- 🥚 easter egg version royale ---------- */
+    /* ---------- 🥚 œuf royal (discret) ---------- */
     #egg {
       position: absolute; width: 22px; height: 27px; cursor: pointer;
       border-radius: 50% 50% 50% 50% / 62% 62% 38% 38%;
@@ -303,8 +299,6 @@
       filter: saturate(1.2) brightness(1.15) opacity(1);
       transform: scale(1.45);
     }
-    /* Lueur furtive : le SEUL moment où l'œuf trahit sa présence,
-       ~0,3 s toutes les 12 s. */
     #egg::after {
       content: ""; position: absolute; inset: -14px; border-radius: 50%;
       background: radial-gradient(circle, rgba(253,224,71,0.5), transparent 70%);
@@ -315,24 +309,6 @@
       96.5%         { opacity: 1; transform: scale(1.25); }
       98%           { opacity: 0; transform: scale(0.7); }
     }
-    #egg:hover {
-      filter: saturate(1.2) brightness(1.15);
-      transform: scale(1.45);
-      animation-play-state: paused;
-    }
-    /* Lueur qui trahit l'œuf : le halo d'or apparaît fugacement toutes les 9 s,
-       même sans survol — trouvable à l'œil, jamais évident. */
-    #egg::after {
-      content: ""; position: absolute; inset: -14px; border-radius: 50%;
-      background: radial-gradient(circle, rgba(253,224,71,0.5), transparent 70%);
-      opacity: 0; animation: eggflare 9s ease-in-out infinite; pointer-events: none;
-    }
-    @keyframes eggflare {
-      0%, 90%, 100% { opacity: 0; transform: scale(0.7); }
-      94%           { opacity: 1; transform: scale(1.25); }
-      97%           { opacity: 0; transform: scale(0.7); }
-    }
-    /* Étincelle qui se détache de l'œuf (générée en JS) */
     .spark {
       position: absolute; width: 4px; height: 4px; border-radius: 50%;
       background: #fde68a; box-shadow: 0 0 6px rgba(253,224,71,0.9);
@@ -343,7 +319,6 @@
       0%   { opacity: 1; transform: translate(0, 0) scale(1); }
       100% { opacity: 0; transform: translate(var(--sx), var(--sy)) scale(0.2); }
     }
-    /* Confetti doré de la victoire */
     .confetti {
       position: fixed; top: -14px; z-index: 999; pointer-events: none;
       width: 9px; height: 14px;
@@ -353,7 +328,6 @@
       0%   { transform: translateY(0) rotate(0deg); opacity: 1; }
       100% { transform: translateY(108vh) rotate(var(--spin)); opacity: 0.6; }
     }
-    /* Overlay de découverte */
     #egg-overlay {
       position: fixed; inset: 0; z-index: 998;
       display: flex; flex-direction: column; align-items: center; justify-content: center;
@@ -382,7 +356,6 @@
       text-align: center; margin-bottom: 6px;
     }
     #egg-overlay .egg-sub { color: var(--muted); font-size: 0.95rem; text-align: center; }
-    /* Badge "+100" qui s'envole */
     .score-fly {
       position: fixed; z-index: 999; pointer-events: none;
       font-family: "Baloo 2", cursive; font-size: 2.2rem; font-weight: 800;
@@ -401,17 +374,20 @@
       box-shadow: 0 0 24px rgba(251,191,36,0.25);
       animation: toastpop 0.45s cubic-bezier(0.2, 1.6, 0.4, 1);
     }
-    @keyframes toastpop { from { transform: scale(0.7); opacity: 0; } to { transform: scale(1); opacity: 1; } }       .combo-badge {
-      position: sticky; top: 10px; z-index: 50; margin-left: auto;
-      width: fit-content; padding: 6px 16px; border-radius: 999px;
-      background: linear-gradient(135deg, rgba(249,115,22,0.3), rgba(168,85,247,0.3));
-      border: 1px solid rgba(251,146,60,0.6); font-weight: 800; color: #fdba74;
-      box-shadow: 0 0 18px rgba(249,115,22,0.4);
+    @keyframes toastpop { from { transform: scale(0.7); opacity: 0; } to { transform: scale(1); opacity: 1; } }
+
+    /* ---------- 🔥 combo ---------- */
+    .combo-badge {
+      position: fixed; top: 70px; right: 14px; z-index: 500;
+      padding: 8px 18px; border-radius: 999px;
+      background: linear-gradient(135deg, rgba(249,115,22,0.35), rgba(168,85,247,0.35));
+      border: 1px solid rgba(251,146,60,0.7); font-weight: 800; color: #fdba74;
+      box-shadow: 0 0 22px rgba(249,115,22,0.5);
       animation: combopop 0.4s cubic-bezier(0.2,1.6,0.4,1);
       font-size: 0.95rem;
     }
     @keyframes combopop { from { transform: scale(0.5); opacity: 0; } to { transform: scale(1); opacity: 1; } }
-</style>
+  </style>
 </head>
 <body>
 
@@ -444,7 +420,7 @@
   <section id="view-home" class="view" aria-labelledby="home-title">
     <div class="card">
       <h1 id="home-title">Rejoins la partie !</h1>
-      <p class="muted">Le présentateur lance les questions depuis son écran, tout arrive en direct. Réponds vite : plus tu es rapide, plus tu marques de points (jusqu'à 1000 par question). 👀 On dit qu'un œuf doré se cache quelque part…</p>
+      <p class="muted">Le présentateur lance les questions depuis son écran, tout arrive en direct. Réponds vite : jusqu'à 1000 pts par question, enchaîne les bonnes réponses pour le combo 🔥 (bonus ×50). 👀 On dit qu'un œuf doré se cache quelque part…</p>
       <label for="player-name">Ton pseudo</label>
       <input type="text" id="player-name" maxlength="25" placeholder="Ex. : Elias" autocomplete="off">
       <div class="row" style="margin-top: 18px;">
@@ -516,7 +492,7 @@
       <div class="pane" id="pane-live">
         <div class="card">
           <h2>Pilotage de la partie</h2>
-          <p class="muted">Barème : bonne réponse = 100 pts + jusqu'à 900 pts selon la rapidité (chrono de <span id="live-duration"></span> s par question).</p>
+          <p class="muted">Barème : 100 pts + jusqu'à 900 pts de rapidité + 50 pts par cran de combo 🔥 (chrono de <span id="live-duration"></span> s par question).</p>
           <div id="live-stage"></div>
         </div>
       </div>
@@ -560,6 +536,7 @@
 </main>
 
 <footer>Fait avec 💜 — <a href="#admin">espace présentateur</a></footer>
+
 <script>
 "use strict";
 
@@ -570,8 +547,9 @@ const SUPABASE_PUBLISHABLE_KEY = "sb_publishable_x44fxECchjXSgg09Q2uUBg_65IK4EFi
 const QUESTION_DURATION = 20;   // secondes par question
 const BASE_POINTS  = 100;
 const SPEED_POINTS = 900;
+const COMBO_STEP   = 50;        // bonus par cran de combo 🔥
 const EGG_POINTS   = 100;       // easter egg 🥚
-const EGG_Q_INDEX  = -1;        // ligne "answers" dédiée au bonus
+const EGG_Q_INDEX  = -1;
 
 const FALLBACK_POLL_MS = 8000;
 const HEARTBEAT_MS     = 6000;
@@ -607,8 +585,6 @@ async function tryLogin() {
     logAction("login", "Connexion réussie");
     initAdmin();
   } catch (err) {
-    // Un login raté n'est pas journalisable (écriture réservée aux admins
-    // connectés) : visible dans Authentication > Logs du dashboard.
     errEl.textContent = err.message;
   } finally {
     $("btn-admin-login").disabled = false;
@@ -656,9 +632,6 @@ const nowIso = () => new Date().toISOString();
   }
 })();
 
-// Mode calme : particules atténuées pendant une question chronométrée
-// (lisibilité), vive partout ailleurs. Appelé à chaque changement d'écran,
-// sans observer DOM — c'était l'ancienne source de bug.
 function updateCalm() {
   const inQuestion = !$("view-play").hidden && !$("play-question").hidden;
   document.body.classList.toggle("calm", inQuestion);
@@ -744,7 +717,6 @@ function connectRealtime() {
     });
 }
 
-// Repli si Realtime tombe : état récupéré toutes les 8 s.
 setInterval(async () => {
   try {
     const st = await fetchGameState();
@@ -820,6 +792,7 @@ async function refreshLiveCounts() {
    CÔTÉ JOUEUR
    ================================================================ */
 let answered = {};   // q_index -> { choice, correct, points }
+let combo = 0;       // bonnes réponses consécutives 🔥
 
 async function join() {
   const name = $("player-name").value.trim();
@@ -833,6 +806,7 @@ async function join() {
     me = data;
     localStorage.setItem(PLAYER_STORE, JSON.stringify(me));
     answered = {};
+    combo = 0;
     shownKey = "";
     questionsCache = null;
     eggFound = false;
@@ -859,6 +833,7 @@ function showStage(id) {
   if (egg && id !== "play-lobby") { clearInterval(egg._sparkTimer); egg.remove(); }
   updateCalm();
 }
+
 function renderPlayerStage() {
   if (gameState.status === "lobby") renderLobby();
   else if (gameState.status === "question") renderQuestionStage();
@@ -881,15 +856,9 @@ async function renderLobby() {
   spawnEgg();
 }
 
-/* ---------- 🥚 EASTER EGG ---------- */
-// Mini-œuf doré, position aléatoire sur la carte d'attente.
-// Souris : opacité 7 %, révélé au survol.
-// Tactile : opacité 5 % + éclair furtif (~0,3 s) toutes les 7 s.
-// Un clic/tap insère +100 pts dans answers (q_index = -1, une seule
-// fois par joueur et par partie via l'index unique). Sommé normalement
-// dans le classement.
+/* ---------- 🥚 EASTER EGG ROYAL (discret) ---------- */
 let eggFound = false;
-combo = 0;
+
 function spawnEgg() {
   const old = $("egg");
   if (old) old.remove();
@@ -903,8 +872,6 @@ function spawnEgg() {
   egg.style.top = (10 + Math.random() * 72) + "%";
   egg.addEventListener("click", grabEgg);
   card.appendChild(egg);
-  // Étincelles : de minuscules points d'or se détachent de l'œuf
-  // toutes les ~2,5 s, filent et s'éteignent. Signe de vie discret.
   egg._sparkTimer = setInterval(() => eggSparks(egg), 2500);
 }
 
@@ -954,7 +921,6 @@ async function grabEgg() {
   eggFound = true;
   const egg = $("egg");
   if (egg) { clearInterval(egg._sparkTimer); egg.remove(); }
-  // 🎉 Célébration : pluie d'or + gros œuf + badge +100
   goldRain(60);
   flyScore("+100 ✨");
   const ov = document.createElement("div");
@@ -966,7 +932,6 @@ async function grabEgg() {
   ov.addEventListener("click", () => ov.remove());
   document.body.appendChild(ov);
   setTimeout(() => { if (document.body.contains(ov)) ov.remove(); }, 5200);
-  // Enregistrement du bonus
   try {
     const { error } = await sb.from("answers").insert({
       player_id: me.id,
@@ -975,7 +940,6 @@ async function grabEgg() {
       correct: true,
       points: EGG_POINTS
     });
-    // 23505 = violation de l'index unique : déjà pris (ou déjà possédé).
     if (error && error.code === "23505") {
       ov.remove();
       announceEgg("🥚 L'œuf a déjà été trouvé pendant cette partie !");
@@ -987,7 +951,9 @@ async function grabEgg() {
     ov.remove();
     announceEgg("🥚 Œuf trouvé, mais le bonus n'a pas pu être enregistré : " + err.message);
   }
-}function announceEgg(msg) {
+}
+
+function announceEgg(msg) {
   const card = $("play-lobby");
   const old = card.querySelector(".egg-toast");
   if (old) old.remove();
@@ -997,7 +963,7 @@ async function grabEgg() {
   card.appendChild(toast);
 }
 
-/* ---------- Question ---------- */
+/* ---------- Question + combo ---------- */
 function questionStartMs() { return gameState.question_started_at ? Date.parse(gameState.question_started_at) : 0; }
 function remainingSec() {
   const elapsed = (Date.now() - questionStartMs()) / 1000;
@@ -1015,7 +981,6 @@ async function renderQuestionStage() {
     $("q-text").textContent = "Impossible de charger la question : " + err.message;
     return;
   }
-  // Garde-fou : l'état peut avoir changé pendant le chargement.
   if (!gameState || gameState.status !== "question") return;
   const q = questionsCache[gameState.question_index];
   if (!q) { $("q-text").textContent = "Question introuvable."; return; }
@@ -1047,7 +1012,6 @@ function lockChoices(picked) {
   msg.className = "status success";
 }
 
-// Minuterie fluide : 4×/s localement, calée sur l'horodatage serveur.
 setInterval(() => { if (gameState && gameState.status === "question") tickTimers(); }, 250);
 
 function tickTimers() {
@@ -1072,9 +1036,9 @@ async function submitAnswer(btn, choice, q) {
   const correct = choice === Number(q.correct_index);
   const rem = remainingSec();
   const dur = gameState.question_duration || QUESTION_DURATION;
-  // Combo : chaque bonne réponse enchaînée = +50 pts de bonus en plus
+  // 🔥 Combo : chaque bonne réponse enchaînée augmente le bonus.
   combo = correct ? combo + 1 : 0;
-  const bonus = correct ? combo * 50 : 0;
+  const bonus = correct ? combo * COMBO_STEP : 0;
   const points = correct ? BASE_POINTS + Math.round(SPEED_POINTS * (rem / dur)) + bonus : 0;
   answered[gameState.question_index] = { choice: choice, correct: correct, points: points };
   lockChoices(choice);
@@ -1082,12 +1046,15 @@ async function submitAnswer(btn, choice, q) {
     const b = document.createElement("div");
     b.className = "combo-badge";
     b.textContent = "🔥 COMBO ×" + combo + "  +" + bonus + " bonus !";
-    document.querySelector("main").prepend(b);
+    document.body.appendChild(b);
     setTimeout(() => b.remove(), 3500);
   }
   const { error } = await sb.from("answers").insert({
-    player_id: me.id, q_index: gameState.question_index,
-    choice: choice, correct: correct, points: points
+    player_id: me.id,
+    q_index: gameState.question_index,
+    choice: choice,
+    correct: correct,
+    points: points
   });
   if (error) {
     const msg = $("q-lockmsg");
@@ -1096,6 +1063,7 @@ async function submitAnswer(btn, choice, q) {
     msg.className = "status error";
   }
 }
+
 async function renderReveal() {
   showStage("play-reveal");
   const idx = gameState.question_index;
@@ -1225,8 +1193,6 @@ async function renderLiveQuestion(st, rebuild) {
     try {
       const all = await fetchQuestions();
       const q = all[st.question_index];
-      // Filet : index hors tableau (questions supprimées en pleine partie)
-      // → clôture propre au lieu d'une question fantôme.
       if (!q) {
         stage.innerHTML = '<p class="empty">Question introuvable — clôture de la partie…</p>';
         await patchState({ status: "ended" }, { action: "end_game", details: "Clôture automatique (question introuvable, index " + st.question_index + ")" });
@@ -1260,8 +1226,6 @@ async function revealQuestion() {
 
 async function renderLiveReveal() {
   const stage = $("live-stage");
-  // Recompte à chaque révélation : le cache peut être périmé
-  // (questions ajoutées/supprimées en pleine partie).
   const total = await ensureLiveTotal();
   const isLast = total !== null && gameState && Number(gameState.question_index) + 1 >= total;
   stage.innerHTML =
@@ -1282,8 +1246,6 @@ async function nextQuestion() {
   try {
     const next = gameState ? Number(gameState.question_index) + 1 : 0;
     const total = await ensureLiveTotal();
-    // Fin de partie si on dépasse la dernière question : jamais de
-    // "question fantôme", même si le comptage avait échoué avant.
     if (total !== null && next >= total) {
       await patchState({ status: "ended" }, { action: "end_game", details: "Partie terminée (dernière question atteinte)" });
       return;
